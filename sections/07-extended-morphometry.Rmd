@@ -1,0 +1,276 @@
+<!-- uses: config, animals, res$groups, res$size, res$individual$summary, gt_extended, ref_grp, other_grp, fibres, per_animal, tested, per_image, group_colors, animal_cols, fig_dir, f1, f3 -->
+
+# 7. Extended morphometry
+
+::: {.box}
+**What this step does:** extends animal-level characterisation to myelinated axon calibre
+distributions, size-class stratified g-ratios, and myelinated fibre density.
+
+**Unit and test:** one value per animal, Welch t-test. Myelinated axon diameter and fibre
+density (Table 7.1) are Holm-adjusted together; separate Holm adjustments are applied within
+each size-class comparison (Tables 7.2 and 7.5) and across the three diameter quantiles
+(Table 7.3).
+
+**Do not** choose size-class borders after seeing where group differences look largest, and
+never pool fibres across animals to compare size distributions.
+:::
+
+Overall animal-level myelinated axon diameter and fibre density (Holm-adjusted across these
+two outcomes).
+
+```{r s07-t7-1}
+show_table(
+    result_table(gt_extended, res$groups, holm = TRUE),
+    caption = "Table 7.1 — Extended morphometric outcomes (myelinated axon diameter and fibre density), animal-level Welch t-test (Holm-adjusted)."
+)
+```
+
+`r txt_significant_set(gt_extended, label = "extended outcome")`
+
+## 7.1 Myelinated axon diameter and distribution
+
+Animal-level comparison and per-animal distributions of myelinated axon diameter.
+
+```{r s07-f7-1, fig.width = 18 / 2.54, fig.height = 8 / 2.54}
+animal_means_indiv <- res$individual$summary
+n_counts <- animals |>
+    select(animal_id) |>
+    left_join(count(fibres, animal_id, name = "n_fibres") |> mutate(animal_id = as.character(animal_id)),
+              by = "animal_id") |>
+    mutate(n_fibres = coalesce(n_fibres, 0L))
+x_labels <- setNames(
+    paste0(n_counts$animal_id, "\n(n=", n_counts$n_fibres, ")"),
+    n_counts$animal_id
+)
+grp_means_d <- animal_means_indiv |>
+    group_by(group) |>
+    summarise(grp_mean = mean(axon_diam, na.rm = TRUE), .groups = "drop")
+
+y_max <- x_upper(fibres$axon_diam)
+n_above <- sum(fibres$axon_diam > y_max, na.rm = TRUE)
+y_cap <- if (n_above > 0L) {
+    paste0(
+        n_above, " ", if (n_above == 1L) "fibre lies" else "fibres lie",
+        " above y = ", f1(y_max), " \u00b5m (included in all statistics)"
+    )
+} else {
+    NULL
+}
+
+diam_test <- filter(gt_extended, key == "axon_diam")
+p_diam_a <- group_bar_panel(
+    "axon_diam",
+    p_label = paste0("Welch ", p_text(diam_test$p, na = "p = NA"), "\nWelch t-test, animal means"),
+    ylab = "myelinated axon diameter (\u00b5m)",
+    animal_df = tested,
+    group_colors = group_colors, animal_cols = animal_cols
+)
+
+p_diam_b <- ggplot(fibres, aes(animal_id, axon_diam)) +
+    geom_violin(aes(fill = animal_id), colour = NA, alpha = 0.55) +
+    geom_boxplot(
+        width = 0.14, outlier.shape = NA, fill = "white",
+        alpha = 0.80, colour = "#1E293B", linewidth = 0.3
+    ) +
+    geom_hline(
+        data = grp_means_d,
+        aes(yintercept = grp_mean),
+        linetype = "dashed", colour = "#475569", linewidth = 0.42
+    ) +
+    geom_point(
+        data = animal_means_indiv, aes(fill = animal_id),
+        shape = 21, size = 2.4, colour = "#0F172A", stroke = 0.45
+    ) +
+    facet_grid(~ group, scales = "free_x", space = "free_x") +
+    scale_x_discrete(labels = x_labels) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.04))) +
+    coord_cartesian(ylim = c(0, y_max)) +
+    scale_fill_manual(values = animal_cols, guide = "none") +
+    labs(x = "Animal (complete fibres)", y = "Myelinated axon diameter (\u00b5m)", caption = y_cap) +
+    theme_tem(grid = "y") +
+    theme(
+        axis.text.x  = element_text(size = rel(0.78)),
+        plot.caption = element_text(hjust = 0, size = rel(0.76))
+    )
+p_f71 <- patchwork::wrap_plots(p_diam_a, p_diam_b, widths = c(1.12, 1.88)) +
+    patchwork::plot_annotation(tag_levels = "A")
+save_fig(p_f71, "axon_size", width_cm = 18, height_cm = 8, dir = fig_dir)
+p_f71
+```
+
+*Figure 7.1. Myelinated axon diameter. Panel A shows group means ± SD of the animal means
+(dots) with the raw Welch p-value (Holm-adjusted in Table 7.1; y-axis broken when bars do
+not start near zero). Panel B shows each animal's complete-fibre distribution (violins,
+inset boxplots, filled animal means, and dashed group means).*
+
+Mean axon diameter of myelinated fibres differs by `r f3(diam_test$diff)` µm
+(Holm `r p_text(diam_test$p_holm, na = "p = NA")`, Table 7.1).
+
+```{r s07-dist}
+dist <- res$size$distribution
+dist_fmt <- function(edges) paste(edges, collapse = ", ")
+edge_note <- function(src) {
+    if (identical(src, "auto")) {
+        "set automatically from the combined axon diameters of all animals (blind to group labels)"
+    } else {
+        "pre-specified in `config.yml`"
+    }
+}
+bin_um <- dist$bin_um
+```
+
+**How to read the distribution.** A smooth diameter distribution curve (log-scale density,
+bounded above 0 µm) is fitted separately for each animal and scaled to the
+percentage of each animal's complete fibres per `r bin_um` µm. Solid lines show the group
+means of the per-animal curves and shaded bands show ± SD across animals; fibres beyond the
+right edge (`r f1(dist$x_max)` µm) remain included in all class percentages
+and quantiles.
+
+For group testing, diameters are grouped into the classes marked by dashed lines (open at
+both ends). The class borders (`r dist_fmt(dist$edges)` µm) are
+`r edge_note(dist$edges_source)`.
+
+```{r s07-f7-2, fig.width = 14 / 2.54, fig.height = 7.5 / 2.54}
+p_f72 <- size_distribution_plot(dist, group_colors)
+save_fig(p_f72, "size_distributions", width_cm = 14, height_cm = 7.5, dir = fig_dir)
+p_f72
+```
+
+*Figure 7.2. Myelinated axon diameter distribution. Smooth per-animal diameter distribution curves (log-scale density)
+expressed as percentage of fibres per `r bin_um` µm: solid lines show group means
+of the animal curves and shaded bands show ± SD across animals; dashed lines mark the test
+classes with raw Welch p-values above each class (Holm-adjusted in Table 7.2).*
+
+```{r s07-t7-2}
+t72 <- dist$class_tests |>
+    transmute(
+        `Class (µm)` = size_class,
+        ref_col = f1(reference_mean),
+        alt_col = f1(other_mean),
+        `Difference [95% CI] (points)` = fmt_diff_ci(diff, ci_low, ci_high, digits = 1L),
+        p = fmt_p(p),
+        `Holm p` = fmt_p(p_holm)
+    )
+names(t72)[2:3] <- paste(c(ref_grp, other_grp), "(% of fibres)")
+show_table(t72, caption = "Table 7.2 — Percentage of complete fibres per myelinated axon-size class, Welch t-test on animal percentages (Holm across classes).")
+```
+
+The 10th, 50th (the median), and 90th percentile of each animal's myelinated axon diameters,
+one value per animal and quantile, compared with a Welch t-test and a Holm adjustment across
+the three quantiles.
+
+```{r s07-t7-3}
+qt <- dist$quantile_tests
+t73 <- qt |>
+    transmute(
+        Quantile = paste0(100 * prob, "th"),
+        ref_col = f3(reference_mean),
+        alt_col = f3(other_mean),
+        `Difference [95% CI] (µm)` = fmt_diff_ci(diff, ci_low, ci_high),
+        p = fmt_p(p),
+        `Holm p` = fmt_p(p_holm)
+    )
+names(t73)[2:3] <- paste(c(ref_grp, other_grp), "(µm)")
+show_table(t73, caption = "Table 7.3 — Per-animal quantiles of myelinated axon diameter (animal-level Welch test, Holm-adjusted across the three quantiles).")
+```
+
+`r txt_distribution_summary(dist, res$groups)`
+Read the shift of the whole profile rather than any single quantile p-value.
+
+## 7.2 Size-class stratified g-ratio
+
+```{r s07-size-classes}
+size_breaks <- res$size$breaks
+min_fibres_per_class <- res$size$min_fibres
+size_labels <- res$size$labels
+cm_df <- res$size$class_means
+thin_cells <- res$size$thin_cells
+```
+
+Complete fibre counts per animal and axon-size class, checking whether g-ratio differences
+hold across all calibres or only specific size ranges (borders
+`r paste(size_breaks[is.finite(size_breaks)], collapse = ", ")` µm,
+`r if (identical(res$size$breaks_source, "auto")) "set automatically from the combined axon diameters of all animals, blind to group labels" else "pre-specified in config.yml"`).
+
+```{r s07-t7-4}
+t74 <- if (length(size_labels) <= 4L) {
+    cm_df |>
+        select(animal_id, group, size_class, n_fibres) |>
+        pivot_wider(names_from = size_class, values_from = n_fibres) |>
+        arrange(animal_id) |>
+        rename(Animal = animal_id, Group = group) |>
+        rename_with(~ paste(.x, "\u00b5m"), all_of(size_labels))
+} else {
+    cm_df |>
+        arrange(animal_id, size_class) |>
+        transmute(
+            Animal            = animal_id,
+            Group             = group,
+            `Size class (µm)` = size_class,
+            `Complete fibres` = n_fibres
+        )
+}
+show_table(t74, caption = "Table 7.4 — Complete fibres per animal and axon-size class.")
+```
+
+`r if (nrow(thin_cells) == 0) paste0("Every animal has at least ", min_fibres_per_class, " fibres in every class (minimum: ", min(cm_df$n_fibres, na.rm = TRUE), ").") else paste0(nrow(thin_cells), " animal/size-class group(s) have fewer than ", min_fibres_per_class, " fibres.")`
+
+**Why these classes.**
+
+`r txt_size_class_rationale(res$size, table_ref = "Table 7.4")`
+
+```{r s07-f7-3, fig.width = 12 / 2.54, fig.height = 7.5 / 2.54}
+p_size_class <- size_class_plot(cm_df, res$size$class_tests, group_colors,
+                                animal_cols = animal_cols)
+save_fig(p_size_class, "size_class_axon_g", width_cm = 12, height_cm = 7.5, dir = fig_dir)
+p_size_class
+```
+
+*Figure 7.3. Axon g-ratio per size class (animal means). Each circle is one animal's mean in
+that class; bars, group mean ± SD of the animal means; Welch t-test on animal means (raw p;
+Holm in Table 7.5).`r if (isTRUE(attr(p_size_class, "y_broken"))) " The y axis is broken: compare bar tops, not lengths."`*
+
+Animal-level Welch t-tests within each size class, Holm-adjusted across
+the `r length(size_labels)` classes of each g-ratio.
+
+```{r s07-t7-5}
+size_class_tests <- res$size$class_tests
+t75_disp <- size_class_tests |>
+    transmute(
+        `Outcome (class, µm)` = paste0(Outcome, ", ", size_class),
+        ref_col               = f3(reference_mean),
+        alt_col               = f3(other_mean),
+        `Difference [95% CI]` = fmt_diff_ci(diff, ci_low, ci_high),
+        p                     = fmt_p(p),
+        `Holm p`              = fmt_p(p_holm)
+    )
+names(t75_disp)[2:3] <- c(ref_grp, other_grp)
+show_table(t75_disp, caption = "Table 7.5 — Per-class comparison on animal means.")
+```
+
+`r txt_significant_set(size_class_tests, label = "size class")`
+
+## 7.3 Myelinated fibre density
+
+Animal-level comparison of myelinated fibre density across images ((complete fibres + `r config$qc$edge_weight_density` &times; edge fibres) divided by image area, averaged per animal).
+
+```{r s07-f7-4}
+p_f74 <- superplot(
+    per_animal, "density", "Fibre density (fibres/\u00b5m\u00b2)",
+    group_colors = group_colors, animal_cols = animal_cols,
+    bg = per_image, bg_y = "density"
+)
+save_fig(p_f74, "fibre_density", dir = fig_dir)
+p_f74
+```
+
+*Figure 7.4. Myelinated fibre density (fibres/µm²). SuperPlot showing individual images as
+faint background points, animal means as coloured circles, and the group mean ± SD as
+the black diamond and error bar.*
+
+```{r s07-density-summary}
+dens_test <- filter(gt_extended, key == "density")
+```
+
+Fibre density differs by `r f3(dens_test$diff)` fibres/µm²
+(Holm `r p_text(dens_test$p_holm, na = "p = NA")`, Table 7.1).

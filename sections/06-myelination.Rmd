@@ -1,0 +1,216 @@
+<!-- uses: config, tables, res$myelination, res$checks$extra, res$groups, ref_grp, other_grp, group_colors, animal_cols, fig_dir, f1, f3, format_curve_fit_notes -->
+
+# 6. Myelination
+
+::: {.box}
+**What this step does:** combines the complete myelinated fibres with the non-edge
+unmyelinated axons (`unmyelinated.csv`, requiring unmyelinated axons to be outlined with
+written criteria) to compare the share and density of myelinated axons, per-animal logistic
+myelination curves against ln(axon diameter) (<em>d</em><sub>50</sub> and slope), and the
+size distribution of all axons.
+
+**Unit and test:** one value per animal, Welch t-tests. The four myelination outcomes—percentage
+of myelinated axons, unmyelinated axon density, myelination threshold
+(<em>d</em><sub>50</sub>), and transition slope—are Holm-adjusted together across Tables 6.2
+and 6.4 (myelinated fibre density is tested in Table 7.1). All-axon size-class shares are
+compared with Welch t-tests (Holm-adjusted across classes). When `images.csv` includes
+`unmyelinated_traced` (`0`/`1`), Section 6 restricts both myelinated and unmyelinated counts
+to the traced images.
+
+**Do not** use edge profiles for diameters or curves, or fit one curve to pooled axons:
+cut outlines distort diameters, and every animal must weigh the same.
+:::
+
+```{r s06-setup}
+share_df       <- res$myelination$share$per_animal
+share_res      <- res$myelination$share$tests
+all_axons_dist <- res$myelination$all_axons
+curve_df       <- res$myelination$per_animal
+curve_res      <- res$myelination$tests
+curve_cmp      <- res$myelination$model_comparison
+n_flag         <- sum(curve_df$flag_decreasing | curve_df$flag_d50_outside | !is.na(curve_df$fit_warning))
+has_traced_col <- "unmyelinated_traced" %in% names(tables$images)
+n_traced_imgs  <- if (has_traced_col) sum(tables$images$unmyelinated_traced %in% 1, na.rm = TRUE) else nrow(tables$images)
+```
+
+## 6.1 Myelinated share and axon densities
+
+Per image, each class is counted as (complete + `r config$qc$edge_weight_density` &times; edge) divided by
+image area, and the image densities are averaged per animal. The **percentage of myelinated
+axons** is the myelinated density over the total axon density. Because both densities apply
+the same weight to border-touching profiles, **unmyelinated axons touching the image border
+must also be outlined and flagged `edge = 1`** (matching automated myelinated segmentation);
+omitting border-touching unmyelinated axons underestimates unmyelinated density and slightly
+overestimates the myelinated percentage (checked against field geometry in Section 2.2).
+Comparing groups also assumes unmyelinated axons were outlined with consistent criteria
+across every image.
+
+`r if (has_traced_col) paste0("**Image-subsetting rule.** Because <code>images.csv</code> includes <code>unmyelinated_traced</code>, all Section 6 counts, densities, myelination curves, and all-axon distributions restrict both myelinated and unmyelinated axons to the ", n_traced_imgs, " of ", nrow(tables$images), " images marked <code>unmyelinated_traced = 1</code>.")`
+
+```{r s06-t6-1}
+share_df |>
+    transmute(
+        Animal                       = animal_id,
+        Group                        = group,
+        `Myelinated / unmyel. (n)`   = paste0(n_myelinated, " / ", n_unmyelinated),
+        `Myelinated (axons/µm²)`     = f3(density_myel),
+        `Unmyelinated (axons/µm²)`   = f3(density_unmy),
+        `Myelinated (%)`             = f1(pct_myel)
+    ) |>
+    show_table(caption = "Table 6.1 — Non-edge axon counts, counting-frame densities, and myelinated share per animal.")
+```
+
+`r txt_unmy_edge_summary(share_df, res$checks$extra)`
+
+Animal-level Welch t-tests (Holm-adjusted together with <em>d</em><sub>50</sub> and transition slope in Table 6.4).
+
+```{r s06-t6-2}
+show_table(
+    result_table(share_res, res$groups, holm = TRUE),
+    caption = "Table 6.2 — Percentage of myelinated axons and unmyelinated axon density (animal-level Welch t-test; Holm-adjusted across the four myelination outcomes)."
+)
+```
+
+Per-animal composition of myelinated versus unmyelinated axons and group comparison of
+myelinated percentage.
+
+```{r s06-fig1, fig.width = 18 / 2.54, fig.height = 8 / 2.54}
+p_share <- myelinated_share_plot(share_df, share_res, group_colors,
+                                 animal_cols = animal_cols)
+save_fig(p_share, "myelinated_share", width_cm = 18, height_cm = 8, dir = fig_dir)
+p_share
+```
+
+*Figure 6.1. Share of myelinated axons. Panel A shows each animal's axon population split
+into myelinated (solid, bottom) and unmyelinated (light, top) shares. Panel B shows group
+means ± SD of the per-animal myelinated percentages (dots) with the animal-level Welch
+p-value (Holm-adjusted in Table 6.2).*
+
+`r txt_myelinated_share_result(share_res, density_table_ref = "Table 7.1")`
+
+## 6.2 Myelination curve
+
+A per-animal logistic curve estimates how the probability that an axon is myelinated rises
+with axon calibre, yielding the myelination threshold <em>d</em><sub>50</sub> (diameter at
+which 50% of axons are myelinated) and the transition slope (steepness of the switch from
+unmyelinated to myelinated). Curves are fitted on ln(axon diameter), where the transition is
+closer to linear; Table 6.5 (inside the diagnostics block below) compares this against plain
+diameter animal by animal.
+
+```{r s06-t6-3}
+curve_df |>
+    transmute(
+        Animal                         = animal_id,
+        Group                          = group,
+        `d50 (µm)`                     = ifelse(is.finite(d50), f3(d50), ""),
+        `Slope (log-odds per ln-unit)` = ifelse(is.finite(slope), f3(slope), ""),
+        `Diameter fold, 10–90% (×)`    = ifelse(is.finite(fold_10_90), f1(fold_10_90), ""),
+        `Fit note`                     = format_curve_fit_notes(curve_df)
+    ) |>
+    show_table(caption = "Table 6.3 — Per-animal myelination curve on ln(diameter). The fold is the factor by which diameter grows between 10% and 90% myelinated.")
+```
+
+`r if (n_flag > 0) paste0("**", n_flag, " animal(s) have a fit note** (a fit warning, a decreasing curve, or a d50 outside the diameter range of the animal); animals with a fit warning are excluded from Table 6.4, and decreasing curves are excluded from the d50 comparison.") else "No animal has a fit warning, a decreasing curve or a d50 outside its diameter range."`
+
+Animal-level Welch t-tests (Holm-adjusted together with Table 6.2 across the four myelination
+outcomes). Animals with a fit warning are excluded from both comparisons, and decreasing curves
+are excluded from the <em>d</em><sub>50</sub> comparison.
+
+```{r s06-t6-4}
+show_table(
+    result_table(curve_res, res$groups, holm = TRUE),
+    caption = "Table 6.4 — Group comparison of d50 and transition slope (animal-level Welch t-test; Holm-adjusted across the four myelination outcomes)."
+)
+```
+
+`r txt_curve_result(curve_res)`
+
+```{r s06-curve-fig, fig.width = 18 / 2.54, fig.height = 8 / 2.54}
+p_curve <- myelination_curve_plot(res$myelination, group_colors,
+                                  x_max = res$myelination$x_max,
+                                  animal_cols = animal_cols)
+save_fig(p_curve, "myelination_curve", width_cm = 18, height_cm = 8, dir = fig_dir)
+p_curve
+```
+
+*Figure 6.2. Myelination curve on ln(axon diameter). Panel A: thick lines are the group curves,
+the mean of the animals' own curves (faint lines; each animal weighs the same); points are
+the observed proportion of myelinated axons per `r res$myelination$bin_um` µm bin for bins
+with at least 10 axons per animal and at least 2 contributing animals (filled circles when
+every animal in the group contributes; open circles when fewer than all animals contribute);
+the dotted line marks 50% and the dashed vertical lines each group's mean d50 (which can
+differ slightly from where the averaged group curve crosses 50% when animals vary in d50).
+Panels B and C: bars are the mean of the animals ± SD, points are the animals, and the label
+is the raw Welch p-value (Holm-adjusted in Table 6.4).*
+
+Optional per-animal fit diagnostics comparing `ln(d)` against plain linear diameter (closed
+by default).
+
+```{r s06-t6-5, results = "asis"}
+t65_tbl <- curve_cmp |>
+    transmute(
+        Animal = animal_id,
+        `AIC linear` = f1(aic_linear), `AIC ln(d)` = f1(aic_log),
+        `Better fit` = better,
+        `HL p linear` = fmt_p(hl_p_linear), `HL p ln(d)` = fmt_p(hl_p_log)
+    ) |>
+    show_table(caption = "Table 6.5 — Logistic fit on plain diameter against ln(diameter), per animal: AIC (lower is better; difference <= 2 is a tie) and Hosmer–Lemeshow p (small means a poor fit). The report uses ln(diameter).")
+
+htmltools::tags$details(
+    class = "tem-details",
+    htmltools::tags$summary("Show within-animal AIC and Hosmer\u2013Lemeshow fit diagnostics (Table 6.5)"),
+    htmltools::tags$div(
+        class = "tem-details-body",
+        htmltools::tags$p(
+            "Both the per-animal AIC and the Hosmer\u2013Lemeshow goodness-of-fit test are ",
+            htmltools::tags$strong("descriptive within-animal diagnostics"),
+            " that treat all axons from an animal as independent, ignoring clustering within ",
+            "individual micrographs. Image-to-image heterogeneity within an animal can therefore ",
+            "produce a small Hosmer\u2013Lemeshow p-value even when the log-diameter shape fits ",
+            "well; this does not affect the between-group tests in Table 6.4, which use one ",
+            "summary value (d50 or slope) per animal."
+        ),
+        htmltools::HTML(as.character(t65_tbl)),
+        htmltools::tags$p(txt_curve_comparison(curve_cmp))
+    )
+)
+```
+
+## 6.3 Size distribution of all axons
+
+Smooth per-animal diameter distributions (fitted on the log scale and averaged across animals
+within each group, `%` per `r all_axons_dist$bin_um` µm) for each animal's non-edge axons,
+split into myelinated (solid, bottom) and unmyelinated (light, top, matching Figure 6.1A)
+fractions, with dashed borders for the size classes
+(`r paste(all_axons_dist$edges, collapse = ", ")` µm). Only non-edge profiles enter
+because cut outlines have truncated diameters.
+
+```{r s06-fig3, fig.width = 16 / 2.54, fig.height = 7.5 / 2.54}
+p_all_ax <- all_axons_plot(all_axons_dist, group_colors)
+save_fig(p_all_ax, "all_axons_distribution", width_cm = 16, height_cm = 7.5, dir = fig_dir)
+p_all_ax
+```
+
+*Figure 6.3. Size distribution of all axons. Group means of the per-animal smooth diameter
+distribution curves (fitted on the log scale), split into myelinated (solid, bottom) and
+unmyelinated (light, top) fractions; outer lines trace the total axon-diameter distributions;
+the number above each class is the raw Welch p-value (Holm-adjusted in Table 6.6).*
+
+The percentages of one animal across all classes add up to 100%, so the classes are not
+independent.
+
+```{r s06-t6-6}
+t66 <- all_axons_dist$class_tests |>
+    transmute(
+        `Class (µm)` = size_class,
+        ref_col = f1(reference_mean),
+        alt_col = f1(other_mean),
+        `Difference [95% CI] (points)` = fmt_diff_ci(diff, ci_low, ci_high, digits = 1L),
+        p = fmt_p(p),
+        `Holm p` = fmt_p(p_holm)
+    )
+names(t66)[2:3] <- paste(c(ref_grp, other_grp), "(% of axons)")
+show_table(t66, caption = "Table 6.6 — All non-edge axons per size class, Welch t-test on animal percentages (Holm across classes).")
+```
+
+`r txt_significant_set(all_axons_dist$class_tests, label = "axon-size class")`

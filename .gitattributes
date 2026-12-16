@@ -1,0 +1,18 @@
+* text=auto eol=lf
+*.R text eol=lf
+*.Rmd text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.csv text eol=lf
+*.cff text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.svg text eol=lf
+*.json text eol=lf
+*.lock text eol=lf
+*.png binary
+*.pdf binary
+*.xlsx binary
+*.tif binary
+*.tiff binary

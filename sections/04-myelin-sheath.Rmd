@@ -1,0 +1,338 @@
+<!-- uses: config, res, res$groups, res$lmm, res$size, animals, ref_grp, other_grp, has_inner, per_animal, tested, fibres, d_ref, gt_sheath, primary, sm, sm_scale, slope_unit, group_colors, animal_cols, fig_dir, f1, f3, d_ref_rule_label, size_match_scale_label -->
+
+# 4. Myelin sheath
+
+::: {.box}
+**What this step does:** compares `r ref_grp` and `r other_grp` on myelin-sheath
+outcomes—the primary **axon g-ratio**, **size-matched axon g-ratio**`r if (has_inner) ", **myelin g-ratio**, **size-matched myelin g-ratio**, and **compact myelin thickness**"`, plus
+sheath slopes against axon diameter and a fibre-level mixed-model cross-check.
+
+**Unit and test:** one summary value per animal (n = `r sum(animals$group == ref_grp)` vs
+`r sum(animals$group == other_grp)`), two-sided Welch t-test with 95% CI of the difference
+(`r other_grp` − `r ref_grp`). Axon g-ratio is the single primary outcome (unadjusted);
+`r if (has_inner) "the remaining myelin-sheath outcomes are Holm-adjusted for multiple comparisons." else "size-matched axon g-ratio is the single remaining sheath outcome (Holm p equals raw p)."`
+
+**Do not** test pooled fibres: fibres of one animal are not independent, and the p-value
+then reflects how many fibres were measured, not how many animals.
+:::
+
+**Why one value per animal.** The animals, not the fibres, are the independent
+experimental units. Fibres from the same animal share its biology and tissue processing, so
+treating thousands of fibres as independent observations inflates sample size and produces
+misleadingly small p-values. Each animal therefore contributes a single **animal summary
+value**.
+
+**Group tests and multiple comparisons.** Every outcome is compared between groups with a
+two-sided **Welch t-test** on the animal values (which does not assume equal group
+variances). Differences are reported as **`r other_grp` − `r ref_grp`** (positive values
+mean higher in `r other_grp`, i.e., a relatively thinner sheath for g-ratios) together with
+a 95% confidence interval (CI). Axon g-ratio is the single primary outcome (unadjusted);
+all other outcomes are adjusted for multiple comparisons within each biological section
+using the **Holm** method (`Holm p`).
+
+```{r s04-stats-rationale, results = "asis"}
+rank_floor_html <- gsub(
+    "\\*\\*([^*]+)\\*\\*",
+    "<strong>\\1</strong>",
+    txt_rank_test_floor(res$groups$n_per_group)
+)
+n_sheath_adj <- sum(gt_sheath$role == "sheath")
+htmltools::tags$details(
+    class = "tem-details",
+    htmltools::tags$summary("Statistical rationale: Welch t-test, non-parametric floor, and Holm adjustment"),
+    htmltools::tags$div(
+        class = "tem-details-body",
+        htmltools::tags$p(
+            htmltools::tags$strong("Why not a paired test."),
+            " A paired test requires natural partners (such as matched littermates or before/after ",
+            "measurements on the same animal). Here, fibres are nested within images and animals, ",
+            "not paired across groups."
+        ),
+        htmltools::tags$p(
+            htmltools::tags$strong("Why Welch rather than Student or rank tests."),
+            " The Welch t-test does not assume equal group variances, avoiding unreliable ",
+            "pre-tests for variance equality. ",
+            htmltools::HTML(rank_floor_html)
+        ),
+        htmltools::tags$p(
+            htmltools::tags$strong("Why Holm adjustment is scoped per section."),
+            " Axon g-ratio is the single primary outcome and stands alone without adjustment. ",
+            "Within this section, the remaining ", n_sheath_adj,
+            " myelin-sheath",
+            if (n_sheath_adj == 1L) " outcome is Holm-adjusted; " else " outcomes are Holm-adjusted together; ",
+            "later sections (inner tongue, ",
+            "myelination, and extended morphometry) each carry their own Holm adjustment so ",
+            "adding optional compartments never dilutes the primary sheath readout."
+        )
+    )
+)
+```
+
+## 4.1 Per-animal sheath values
+
+Each animal's myelin-sheath outcomes are summarised from its complete fibres. Size-matched
+values are predicted at a common reference axon diameter—the `r d_ref_rule_label(config$size_match$d_ref_rule)`
+(`r f3(d_ref)` µm)—from each animal's regression on `r size_match_scale_label(sm_scale)` so
+shifts in axon calibre do not confound sheath thickness.
+
+```{r s04-per-animal}
+if (has_inner) {
+    sheath_tbl <- per_animal |>
+        transmute(
+            Animal                  = animal_id,
+            Group                   = group,
+            `Axon g-ratio`          = f3(axon_g),
+            `Size-matched axon g`   = f3(size_matched_g),
+            `Myelin g-ratio`        = f3(myelin_g),
+            `Size-matched myelin g` = f3(size_matched_myelin_g)
+        )
+} else {
+    sheath_tbl <- per_animal |>
+        transmute(
+            Animal                = animal_id,
+            Group                 = group,
+            `Axon g-ratio`        = f3(axon_g),
+            `Size-matched axon g` = f3(size_matched_g)
+        )
+}
+show_table(sheath_tbl, caption = "Table 4.1 — Myelin-sheath outcomes per animal (full table saved in results/per_animal_values.csv).")
+```
+
+## 4.2 Total sheath: axon g-ratio
+
+Welch t-test on animal values for the primary axon g-ratio (unadjusted) and the size-matched
+axon g-ratio at `r f3(d_ref)` µm `r if (has_inner) "(Holm-adjusted across the remaining sheath outcomes)" else "(single remaining sheath outcome)"`.
+
+```{r s04-t4-2}
+t42_rows <- filter(gt_sheath, key %in% c("axon_g", "size_matched_g"))
+show_table(
+    result_table(t42_rows, res$groups, holm = TRUE),
+    caption = paste0("Table 4.2 — Total sheath: axon g-ratio and size-matched axon g-ratio at ",
+                     f3(d_ref), " µm (Welch t-test on animal values).")
+)
+```
+
+`r txt_primary_result(primary, res$groups)` At `r f3(d_ref)` µm, the size-matched axon
+g-ratio difference is `r f3(sm$diff)` (95% CI `r f3(sm$ci_low)` to `r f3(sm$ci_high)`,
+Welch `r p_text(sm$p, na = "p = NA")`, Holm `r p_text(sm$p_holm, na = "p = NA")`).
+
+```{r s04-f4-1, fig.width = 21 / 2.54, fig.height = 8 / 2.54}
+slope_axon <- filter(res$size$slopes$all, key == "axon_g")
+n_pair <- paste(as.integer(res$groups$n_per_group[res$groups$levels]), collapse = " vs ")
+axon_note <- paste0(
+    "Lines compared (Welch, animal values, n = ", n_pair, "):\n",
+    "Height at ", f3(d_ref), " \u00b5m: ", p_text(sm$p, na = "p = NA"), "\n",
+    "Slope: ", p_text(slope_axon$p, na = "p = NA")
+)
+p_axon_comp <- compartment_figure(
+    y = "axon_g",
+    sm_y = "size_matched_g",
+    p_label = paste0("Welch ", p_text(primary$p, na = "p = NA"), "\nWelch t-test, animal means"),
+    sm_p_label = paste0("Welch ", p_text(sm$p, na = "p = NA"), "\nWelch t-test, animal values"),
+    ylab = "axon g-ratio",
+    sm_ylab = paste0("size-matched axon g at ", f3(d_ref), " \u00b5m"),
+    animal_df = tested,
+    fibre_df = fibres,
+    group_colors = group_colors,
+    animal_cols = animal_cols,
+    d_ref = d_ref,
+    scatter_y = "axon_g",
+    scatter_ylab = "axon g-ratio",
+    scatter_note = axon_note,
+    scale = sm_scale
+)
+save_fig(p_axon_comp, "axon_g_compartment", width_cm = 21, height_cm = 8, dir = fig_dir)
+p_axon_comp
+```
+
+*Figure 4.1. Total sheath: axon g-ratio. Panel A shows unadjusted animal means ± SD
+(dots are individual animals) with the animal-level Welch p-value. Panel B shows
+size-matched axon g-ratio predictions at `r f3(d_ref)` µm (group means ± SD, animal values,
+and Welch p-value; y-axes broken when bars do not start near zero: compare bar tops, not
+lengths). Panel C shows all complete fibres, unweighted group fits on `r size_match_scale_label(sm_scale)`
+(means of the animals' fits), the vertical dashed reference line at `r f3(d_ref)` µm with
+white-bordered diamonds at each group's fitted value, and animal-level Welch p-values for
+height at `r f3(d_ref)` µm and slope.*
+
+`r txt_calibre_scale_note(res)`
+
+An optional fibre-level nested mixed model checks agreement with Table 4.2 and decomposes
+where experimental variance resides (closed by default).
+
+```{r s04-lmm-details, results = "asis"}
+lmm_primary <- res$lmm$primary
+vc          <- res$lmm$variance
+
+est_col <- paste0("Estimate (", other_grp, " \u2212 ", ref_grp, ")")
+lmm_disp <- tibble(
+    est = f3(lmm_primary$estimate),
+    ci  = paste0("[", f3(lmm_primary$ci_low), ", ", f3(lmm_primary$ci_high), "]"),
+    df  = f1(lmm_primary$df),
+    p   = fmt_p(lmm_primary$p)
+)
+names(lmm_disp)[1:2] <- c(est_col, "95% CI")
+
+lmm_tbl <- show_table(
+    lmm_disp,
+    caption = paste0("Table 4.3 — Fibre-level mixed model, n = ", lmm_primary$n_fibres,
+                     " fibres from ", lmm_primary$n_animals, " animals.")
+)
+
+vc_tbl <- show_table(
+    vc |>
+        transmute(
+            Component   = component,
+            Variance    = formatC(variance, digits = 3, format = "g"),
+            `Share (%)` = f1(pct)
+        ),
+    caption = "Table 4.4 — Variance components of axon g-ratio from the mixed model."
+)
+
+htmltools::tags$details(
+    class = "tem-details",
+    htmltools::tags$summary("Show fibre-level mixed model and variance components (Tables 4.3\u20134.4)"),
+    htmltools::tags$div(
+        class = "tem-details-body",
+        htmltools::tags$p(
+            "Cross-check of Table 4.2 using every complete fibre while accounting for fibres ",
+            "being grouped within images and animals (nested linear mixed model ",
+            htmltools::tags$code("axon_g ~ group + (1 | animal_id / image_id)"),
+            ", Satterthwaite degrees of freedom)."
+        ),
+        htmltools::HTML(as.character(lmm_tbl)),
+        htmltools::tags$p(txt_lmm_agreement(lmm_primary, primary, table_ref = "Table 4.2")),
+        htmltools::tags$p(
+            "Breakdown of total variance in axon g-ratio into three levels: between animals, ",
+            "between images within an animal, and between fibres within an image. ",
+            htmltools::tags$strong("How to use Table 4.4 for study design:"),
+            " when between-image variance is small compared with between-animal variance, ",
+            "taking more micrographs per animal yields little gain in statistical power\u2014",
+            "adding more animals is what improves precision. Conversely, a large between-image ",
+            "share signals spatial heterogeneity within sections (for example across ",
+            "sub-regions of a white-matter tract) and justifies sampling more fields per animal."
+        ),
+        htmltools::HTML(as.character(vc_tbl)),
+        htmltools::tags$p(txt_variance_shares(vc))
+    )
+)
+```
+
+```{r s04-myelin-g-child, child = if (has_inner) "04a-myelin-g.Rmd"}
+```
+
+## `r if (has_inner) "4.4" else "4.3"` Sheath slopes against axon diameter
+
+Animal-level Welch t-test comparing how steeply g-ratio changes with `r size_match_scale_label(sm_scale)`
+across groups (Holm-adjusted across g-ratios). Because the g-ratio–diameter relationship is steeper
+in very small axons and flattens in larger ones, a group with more fibres below the first
+size-class border (`r res$size$small_axon_um` µm) can show a steeper slope even when both
+groups behave similarly across shared calibres. The test is therefore repeated on fibres
+&ge; `r res$size$small_axon_um` µm (the range covered by the size classes in Section 7.2) as
+a check.
+
+```{r s04-slopes-table}
+st_all    <- res$size$slopes$all
+st_ge_min <- res$size$slopes$ge_min
+small_um  <- res$size$small_axon_um
+slope_tbl_num <- if (has_inner) "4.6" else "4.5"
+lmm_tbl_num   <- if (has_inner) "4.7" else "4.6"
+
+slope_tbl_df <- bind_rows(
+    mutate(st_all,    Outcome = paste0(Outcome, " (all fibres)")),
+    mutate(st_ge_min, Outcome = paste0(Outcome, " (axon \u2265 ", small_um, " \u00b5m)"))
+)
+
+t_slopes_disp <- slope_tbl_df |>
+    transmute(
+        Outcome,
+        ref_s = f3(reference_mean),
+        alt_s = f3(other_mean),
+        `Difference [95% CI]` = fmt_diff_ci(diff, ci_low, ci_high),
+        p        = fmt_p(p),
+        `Holm p` = fmt_p(p_holm)
+    )
+names(t_slopes_disp)[2:3] <- c(
+    paste0(ref_grp, " slope (", slope_unit, ")"),
+    paste0(other_grp, " slope (", slope_unit, ")")
+)
+show_table(
+    t_slopes_disp,
+    caption = paste0("Table ", slope_tbl_num,
+                     " — Slope of g-ratio against ", size_match_scale_label(sm_scale),
+                     " (animal-level Welch test, all complete fibres and axon \u2265 class threshold).")
+)
+```
+
+`r local({
+    ax_all <- filter(st_all, key == "axon_g")
+    ax_ge  <- filter(st_ge_min, key == "axon_g")
+    paste0(
+        "Axon g-ratio slope difference: ", f3(ax_all$diff), " ", slope_unit,
+        " (Holm ", p_text(ax_all$p_holm, na = "p = NA"), "; on fibres \u2265 ", small_um, " \u00b5m: ",
+        f3(ax_ge$diff), " ", slope_unit, ", Holm ", p_text(ax_ge$p_holm, na = "p = NA"), ")",
+        if (has_inner) {
+            my_all <- filter(st_all, key == "myelin_g")
+            my_ge  <- filter(st_ge_min, key == "myelin_g")
+            paste0(
+                "; myelin g-ratio slope difference: ", f3(my_all$diff), " ", slope_unit,
+                " (Holm ", p_text(my_all$p_holm, na = "p = NA"), "; \u2265 ", small_um, " \u00b5m: ",
+                f3(my_ge$diff), " ", slope_unit, ", Holm ", p_text(my_ge$p_holm, na = "p = NA"), ")"
+            )
+        },
+        "."
+    )
+})`
+
+```{r s04-interaction-details, results = "asis"}
+size_lmm <- res$size$interaction
+axon_int <- filter(size_lmm, key == "axon_g")
+
+t_int_df <- size_lmm |>
+    transmute(
+        Outcome,
+        `Random effects` = random_effects,
+        int_col = ifelse(
+            is.finite(interaction),
+            fmt_diff_ci(interaction, ci_low, ci_high),
+            ""
+        ),
+        df = ifelse(is.finite(df), f1(df), ""),
+        p  = fmt_p(p)
+    )
+names(t_int_df)[3] <- paste0("Interaction [95% CI] (", slope_unit, ")")
+
+t_int_tbl <- show_table(
+    t_int_df,
+    caption = paste0("Table ", lmm_tbl_num,
+                     " — Group \u00d7 axon-diameter interaction, fibre-level mixed model.")
+)
+
+int_summary_txt <- if (nrow(axon_int) > 0L && is.finite(axon_int$interaction[1L]) && is.finite(axon_int$p[1L])) {
+    paste0("For axon g-ratio, the interaction term is ", f3(axon_int$interaction[1L]),
+           " ", slope_unit, " (", p_text(axon_int$p[1L], na = "p = NA"), ").")
+} else {
+    paste0("For axon g-ratio, the random-slope mixed model did not converge without singularity; rely on the animal-level slope test in Table ",
+           slope_tbl_num, ".")
+}
+
+htmltools::tags$details(
+    class = "tem-details",
+    htmltools::tags$summary(paste0("Show fibre-level Group \u00d7 axon-diameter mixed model (Table ", lmm_tbl_num, ")")),
+    htmltools::tags$div(
+        class = "tem-details-body",
+        htmltools::tags$p(
+            "Cross-check of whether the g-ratio\u2013diameter slope differs between groups while ",
+            "accounting for clustering within images and animals (linear mixed model with ",
+            size_match_scale_label(sm_scale), " centred at ", f3(d_ref),
+            " \u00b5m and an animal-specific random slope, ",
+            htmltools::tags$code("(1 + diam_c || animal_id) + (1 | image_key)"),
+            "). If the random-slope fit is singular or does not converge, no simplified ",
+            "random-intercept p-value is reported because that would treat individual fibres ",
+            "as independent for the slope comparison; rely on the animal-level slope test in ",
+            "Table ", slope_tbl_num, " instead."
+        ),
+        htmltools::HTML(as.character(t_int_tbl)),
+        htmltools::tags$p(int_summary_txt)
+    )
+)
+```

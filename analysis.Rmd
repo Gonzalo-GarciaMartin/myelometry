@@ -1,0 +1,186 @@
+---
+title: "Myelination analysis in transmission electron micrographs"
+subtitle: "From curated segmentation to statistical analysis in R"
+date: "`r format(Sys.Date(), '%Y-%m-%d')`"
+params:
+    output_dir: null
+    config: "config.yml"
+output:
+    html_document:
+        theme:
+            version: 5
+            bg: "#FFFFFF"
+            fg: "#111214"
+            primary: "#006475"
+            secondary: "#898928"
+        self_contained: true
+        mathjax: null
+        toc: true
+        toc_depth: 3
+        toc_float:
+            collapsed: false
+            smooth_scroll: true
+        number_sections: false
+        df_print: kable
+        css: "assets/report.css"
+---
+
+```{r setup, include = FALSE}
+suppressPackageStartupMessages({
+    library(dplyr)
+    library(tidyr)
+    library(purrr)
+    library(tibble)
+    library(readr)
+    library(stringr)
+    library(ggplot2)
+    library(lmerTest)
+    library(kableExtra)
+    library(patchwork)
+})
+
+source(file.path("R", "load.R"))
+source_library("R")
+
+config <- read_config(params$config)
+
+fig_width_cm <- 10
+knitr::opts_chunk$set(
+    echo       = FALSE,
+    message    = FALSE,
+    warning    = FALSE,
+    dev        = "svglite",
+    fig.width  = fig_width_cm / 2.54,
+    fig.height = 7 / 2.54,
+    dpi        = 125,
+    fig.align  = "center"
+)
+
+out_dir <- if (!is.null(params$output_dir)) params$output_dir else config$output_dir
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+out_dir <- normalizePath(out_dir, winslash = "/", mustWork = TRUE)
+res_dir <- file.path(out_dir, "results")
+fig_dir <- file.path(out_dir, "figures")
+dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+
+# All computation happens in run_analysis(); the report only formats `res`.
+res <- run_analysis(config)
+write_results(res, res_dir)
+
+# Short names for the parts of `res` that the report reads most often.
+tables       <- res$tables
+has_inner    <- res$flags$has_inner
+has_unmy     <- res$flags$has_unmy
+ref_grp      <- res$groups$reference
+other_grp    <- res$groups$other
+group_colors <- res$groups$colors
+animals      <- res$animals
+animal_cols  <- res$animal_cols
+fibres       <- res$fibres
+per_image    <- res$images$per_image
+per_animal   <- res$animal$values
+tested       <- res$animal$tested
+d_ref        <- res$animal$d_ref
+gt_main      <- res$tests$main
+gt_sheath    <- res$tests$sheath
+gt_extended  <- res$tests$extended
+primary      <- filter(gt_main, key == "axon_g")
+sm           <- filter(gt_main, key == "size_matched_g")
+sm_scale     <- res$animal$scale
+slope_unit   <- slope_unit_label(sm_scale)
+
+f1 <- function(x) {
+    vapply(x, function(v) {
+        if (!is.finite(v)) return("")
+        r <- round(v, 1L)
+        s <- formatC(abs(r), digits = 1L, format = "f")
+        if (r < 0) paste0("\u2212", s) else s
+    }, character(1))
+}
+f3 <- function(x) {
+    vapply(x, function(v) {
+        if (!is.finite(v)) return("")
+        r <- round(v, 3L)
+        s <- formatC(abs(r), digits = 3L, format = "f")
+        if (r < 0) paste0("\u2212", s) else s
+    }, character(1))
+}
+```
+
+```{r report-hero-kpis, results = "asis"}
+rmd_dir <- dirname(knitr::current_input(dir = TRUE))
+if (!nzchar(rmd_dir) || identical(rmd_dir, ".")) {
+    rmd_dir <- "."
+}
+icon_path <- file.path(rmd_dir, "assets", "icon.svg")
+if (!file.exists(icon_path)) {
+    icon_path <- file.path("assets", "icon.svg")
+}
+
+custom_theme_css <- if (!identical(toupper(unname(group_colors)), c("#006475", "#898928"))) {
+    rgb_p <- grDevices::col2rgb(group_colors[[ref_grp]])[, 1L]
+    htmltools::tags$style(htmltools::HTML(sprintf(
+        ':root { --tem-primary-light: %s; --tem-secondary-light: %s; --tem-primary-soft-light: rgba(%d, %d, %d, 0.07); --tem-table-hover-light: rgba(%d, %d, %d, 0.05); }',
+        group_colors[[ref_grp]],
+        group_colors[[other_grp]],
+        rgb_p[["red"]], rgb_p[["green"]], rgb_p[["blue"]],
+        rgb_p[["red"]], rgb_p[["green"]], rgb_p[["blue"]]
+    )))
+}
+htmltools::tagList(
+    report_favicon(icon_path = icon_path),
+    custom_theme_css,
+    report_hero(res, icon_path = icon_path),
+    report_kpi_strip(res),
+    report_meta_json(res)
+)
+```
+
+This report runs the standard myelination analysis workflow described in the companion
+chapter using the study settings in ``r params$config``. All summary tables and publication
+figures are saved automatically to the configured output folder; the sections below walk
+through data verification, quality control, individual animals, compartment-by-compartment
+group comparisons, and joint biological interpretation.
+
+```{r s01, child = "sections/01-data.Rmd"}
+```
+
+```{r s02, child = "sections/02-qc.Rmd"}
+```
+
+```{r s03, child = "sections/03-individual.Rmd"}
+```
+
+```{r s04, child = "sections/04-myelin-sheath.Rmd"}
+```
+
+```{r s05, child = if (res$flags$has_inner) "sections/05-inner-tongue.Rmd"}
+```
+
+```{r s06, child = if (res$flags$has_unmy) "sections/06-myelination.Rmd"}
+```
+
+```{r s07, child = "sections/07-extended-morphometry.Rmd"}
+```
+
+```{r s08, child = "sections/08-summary.Rmd"}
+```
+
+```{r s99, child = if (res$flags$is_sample && res$flags$has_inner && res$flags$has_unmy) "sections/99-sample-truth.Rmd"}
+```
+
+```{r report-footer-script, results = "asis"}
+rmd_dir <- dirname(knitr::current_input(dir = TRUE))
+if (!nzchar(rmd_dir) || identical(rmd_dir, ".")) {
+    rmd_dir <- "."
+}
+js_path <- file.path(rmd_dir, "assets", "report.js")
+if (!file.exists(js_path)) {
+    js_path <- file.path("assets", "report.js")
+}
+htmltools::tagList(
+    report_config_details(res),
+    report_footer(),
+    htmltools::includeScript(js_path)
+)
+```

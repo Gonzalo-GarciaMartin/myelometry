@@ -1,0 +1,123 @@
+<!-- uses: animals, ref_grp, other_grp, fibres, animal_cols, has_inner, sm_scale, slope_unit, size_match_scale_label, res$individual, fig_dir, f1, f3, fmt_range -->
+
+# 3. Individual analysis
+
+::: {.box}
+**What this step does:** describes each of the `r nrow(animals)` animals on its own, ordered
+with `r ref_grp` first followed by `r other_grp`.
+
+**Unit and test:** No group test in this step.
+
+**Do not** skip this step: one atypical animal can drive a group difference or mask a shift
+in the rest of its group.
+:::
+
+Each animal keeps its own shade of its group colour in every figure.
+
+Per-animal distributions of axon g-ratio across all complete fibres, ordered by group.
+
+```{r s03-f3-1}
+animal_means_indiv <- res$individual$summary
+n_counts <- animals |>
+    select(animal_id) |>
+    left_join(count(fibres, animal_id, name = "n_fibres") |> mutate(animal_id = as.character(animal_id)),
+              by = "animal_id") |>
+    mutate(n_fibres = coalesce(n_fibres, 0L))
+x_labels <- setNames(
+    paste0(n_counts$animal_id, "\n(n=", n_counts$n_fibres, ")"),
+    n_counts$animal_id
+)
+grp_means_g <- animal_means_indiv |>
+    group_by(group) |>
+    summarise(grp_mean = mean(axon_g, na.rm = TRUE), .groups = "drop")
+
+p_axon_g_ani <- ggplot(fibres, aes(animal_id, axon_g)) +
+    geom_violin(aes(fill = animal_id), colour = NA, alpha = 0.55) +
+    geom_boxplot(
+        width = 0.14, outlier.shape = NA, fill = "white",
+        alpha = 0.80, colour = "#1E293B", linewidth = 0.3
+    ) +
+    geom_hline(
+        data = grp_means_g,
+        aes(yintercept = grp_mean),
+        linetype = "dashed", colour = "#475569", linewidth = 0.42
+    ) +
+    geom_point(
+        data = animal_means_indiv, aes(fill = animal_id),
+        shape = 21, size = 2.5, colour = "#0F172A", stroke = 0.45
+    ) +
+    facet_grid(~ group, scales = "free_x", space = "free_x") +
+    scale_x_discrete(labels = x_labels) +
+    scale_fill_manual(values = animal_cols, guide = "none") +
+    labs(x = "Animal (complete fibres)", y = "Axon g-ratio") +
+    theme_tem(grid = "y") +
+    theme(axis.text.x = element_text(size = rel(0.84)))
+save_fig(p_axon_g_ani, "axon_g_per_animal", dir = fig_dir)
+p_axon_g_ani
+```
+
+*Figure 3.1. Axon g-ratio distribution per animal. Violins and inset boxplots summarise
+each animal's complete fibres, filled circles mark animal means, and dashed horizontal lines
+mark group means of the animal means.*
+
+Animal mean axon g-ratios range from `r fmt_range(animal_means_indiv$axon_g, 3L, sep = " to ")`.
+
+One panel per animal, ordered with `r ref_grp` first followed by `r other_grp`, showing
+how axon g-ratio scales with myelinated axon diameter.
+
+```{r s03-f3-2, fig.width = 14 / 2.54, fig.height = 9 / 2.54}
+slopes_axon <- res$individual$slopes$axon_g
+p_g_vs_diam <- g_vs_diam_panels(fibres, animals, "axon_g", "Axon g-ratio", animal_cols,
+                                scale = sm_scale)
+save_fig(p_g_vs_diam, "g_vs_diameter_per_animal", width_cm = 14, height_cm = 9, dir = fig_dir)
+p_g_vs_diam
+```
+
+*Figure 3.2. Axon g-ratio against myelinated axon diameter per animal. Each point is a complete fibre;
+the line is the within-animal linear regression fit on `r size_match_scale_label(sm_scale)`, with its slope (`r slope_unit`) printed in
+the corner.*
+
+`r txt_slope_direction(slopes_axon, table_ref = "Table 3.1")`
+This size dependence motivates the size-matched comparison in Section 4.
+
+One row per animal with the summary values behind Figures 3.1–3.2`r if (has_inner) " (plus the per-animal myelin g-ratio slope)"`.
+
+```{r s03-t3-1}
+slopes_axon <- res$individual$slopes$axon_g
+t31 <- animal_means_indiv |>
+    left_join(select(slopes_axon, animal_id, axon_slope = slope), by = "animal_id")
+if (has_inner) {
+    slopes_myelin <- res$individual$slopes$myelin_g
+    t31 <- t31 |>
+        left_join(select(slopes_myelin, animal_id, myelin_slope = slope), by = "animal_id") |>
+        transmute(
+            Animal                               = animal_id,
+            Group                                = group,
+            `Mean axon g-ratio`                  = f3(axon_g),
+            `Mean myelinated axon diameter (µm)` = f3(axon_diam),
+            axon_slope_col                       = f3(axon_slope),
+            myelin_slope_col                     = f3(myelin_slope)
+        ) |>
+        rename_with(
+            ~ c(paste0("Axon g slope (", slope_unit, ")"),
+                paste0("Myelin g slope (", slope_unit, ")")),
+            c(axon_slope_col, myelin_slope_col)
+        )
+} else {
+    t31 <- t31 |>
+        transmute(
+            Animal                               = animal_id,
+            Group                                = group,
+            `Mean axon g-ratio`                  = f3(axon_g),
+            `Mean myelinated axon diameter (µm)` = f3(axon_diam),
+            axon_slope_col                       = f3(axon_slope)
+        ) |>
+        rename_with(
+            ~ paste0("Axon g slope (", slope_unit, ")"),
+            axon_slope_col
+        )
+}
+show_table(t31, caption = "Table 3.1 — Animal means and g-ratio vs diameter slopes.")
+```
+
+Axon g-ratio slopes range from `r fmt_range(slopes_axon$slope, 3L, sep = " to ")` `r slope_unit``r if (has_inner) paste0(", and myelin g-ratio slopes from ", fmt_range(slopes_myelin$slope, 3L, sep = " to "), " ", slope_unit)`.

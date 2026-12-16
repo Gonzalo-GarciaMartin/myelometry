@@ -1,0 +1,83 @@
+<!-- uses: config, res, res$groups, res$tests$tongue, res$qc$per_animal, res$checks$all, res$individual$tongue, res$myelination, res$lmm$primary, primary, sm, gt_sheath, gt_extended, animals, ref_grp, other_grp, d_ref, sm_scale, has_inner, has_unmy, per_image, f3, d_ref_rule_label, size_match_scale_label, diagnostic_profile_table -->
+
+# 8. Summary and joint interpretation
+
+::: {.box}
+**What this step does:** synthesises the animal-level outcomes across all active
+compartments and extended morphometric analyses into a joint diagnostic profile.
+
+**Unit and test:** No new test in this step; all outcomes come from the animal-level Welch
+t-tests (with section-level Holm adjustment) and mixed-model cross-checks above.
+
+**Do not** report an outcome without its confidence interval, animal sample size, and
+multiple-comparison adjustment, or read axon g-ratio in isolation when inner-tongue
+measurements are available.
+:::
+
+```{r s08-summary-values}
+lmm_primary <- res$lmm$primary
+curve_res   <- if (has_unmy) res$myelination$tests else NULL
+```
+
+- **Total sheath (primary outcome).** `r txt_primary_result(primary, res$groups)`
+  Sample size: `r sum(animals$group == ref_grp)` vs `r sum(animals$group == other_grp)` animals.
+  At the `r d_ref_rule_label(config$size_match$d_ref_rule)` (`r f3(d_ref)` µm,
+  `r size_match_scale_label(sm_scale)`), the size-matched axon g-ratio difference is
+  `r f3(sm$diff)` (95% CI `r f3(sm$ci_low)` to `r f3(sm$ci_high)`, `r p_text(sm$p, na = "p = NA")`;
+  Holm `r p_text(sm$p_holm, na = "p = NA")` in Table 4.2).
+  `r txt_lmm_agreement(lmm_primary, primary, table_ref = "Table 4.2")`
+- **Compact myelin.**
+  `r if (has_inner) {
+      my_r    <- filter(gt_sheath, key == "myelin_g")
+      sm_my_r <- filter(gt_sheath, key == "size_matched_myelin_g")
+      th_r    <- filter(gt_sheath, key == "myelin_thickness")
+      paste0(
+          "Myelin g-ratio differs by ", f3(my_r$diff), " (Holm ", p_text(my_r$p_holm, na = "p = NA"),
+          "), size-matched myelin g-ratio by ", f3(sm_my_r$diff), " (Holm ", p_text(sm_my_r$p_holm, na = "p = NA"),
+          "), and compact myelin thickness by ", f3(th_r$diff), " \u00b5m (Holm ",
+          p_text(th_r$p_holm, na = "p = NA"), "; Table 4.5)."
+      )
+  } else {
+      "Skipped (two-compartment input: no inner-region area column in fibres.csv)."
+  }`
+`r if (has_inner) txt_tongue_summary(res$tests$tongue, res$individual$tongue, table_ref = "Table 5.1") else "- **Inner tongue.** Skipped (two-compartment input: no inner-region area column in fibres.csv)."`
+- **Myelination.**
+  `r if (has_unmy) paste(txt_myelinated_share_result(res$myelination$share$tests, density_table_ref = "Table 7.1"), txt_curve_result(curve_res)) else "Skipped (no unmyelinated.csv provided)."`
+- **Extended morphometry.**
+  `r local({
+      diam_r <- filter(gt_extended, key == "axon_diam")
+      dens_r <- filter(gt_extended, key == "density")
+      paste0(
+          "Myelinated axon diameter differs by ", f3(diam_r$diff), " \u00b5m (Holm ",
+          p_text(diam_r$p_holm, na = "p = NA"), ") and myelinated fibre density by ", f3(dens_r$diff),
+          " fibres/\u00b5m\u00b2 (Holm ", p_text(dens_r$p_holm, na = "p = NA"), "; Table 7.1)."
+      )
+  })`
+- **Quality control.** `r sum(res$qc$per_animal$complete)` complete fibres from
+  `r nrow(per_image)` images were analysed, with `r sum(res$checks$all$status == "FAIL")`
+  failed consistency check(s).
+
+```{r s08-t8-1}
+show_table(
+    diagnostic_profile_table(res),
+    caption = "Table 8.1 — Joint diagnostic profile across active compartments."
+)
+```
+
+**Joint interpretation guide.** Read the rows of Table 8.1 together rather than in isolation:
+
+- **Hypomyelination:** higher myelin g-ratio and size-matched myelin g-ratio (paired with
+  thinner compact myelin), accompanied by a higher axon g-ratio when inner-tongue thickness
+  is unchanged.
+- **Hypermyelination:** lower myelin g-ratio and size-matched myelin g-ratio (paired with
+  thicker compact myelin), accompanied by a lower axon g-ratio.
+- **Inner-tongue expansion:** greater inner-tongue thickness and size-matched inner-tongue
+  fraction, widening the outer fibre perimeter and lowering axon g-ratio even when myelin
+  g-ratio and compact myelin thickness remain unaltered.
+- **Pure axon-calibre shift:** unadjusted g-ratios shift alongside myelinated axon
+  diameter (Table 7.1), whereas size-matched g-ratios at `r f3(d_ref)` µm and size-class
+  g-ratios (Table 7.5) remain unchanged.
+- **Myelination-initiation defect:** lower percentage of myelinated axons and/or higher
+  myelination threshold <em>d</em><sub>50</sub> (with higher unmyelinated axon density when
+  total axon count is preserved), potentially leaving myelin thickness of already-myelinated
+  fibres unchanged.

@@ -1,0 +1,48 @@
+# OS & editor cruft
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+~$*
+*.tmp
+
+# R / RStudio / knitr
+*.Rproj
+.Rproj.user/
+.Rhistory
+.Rapp.history
+.RData
+.Rdata
+.Renviron
+.Ruserdata
+*_files/
+*_cache/
+knit-figures/
+*.knit.md
+*.utf8.md
+rsconnect/
+
+# renv (renv.lock, renv/activate.R, and renv/settings.json remain tracked)
+renv/library/
+renv/staging/
+renv/local/
+renv/temp/
+
+# Rendered outputs and generated tables
+*.html
+output/
+scripts/*.csv
+*.xlsx
+
+# Keep only the bundled simulated sample under data/
+data/*
+!data/sample/
+
+# Real micrographs / segmentation projects never enter this repository
+*.dm3
+*.tif
+*.tiff
+*.h5
+*.ilp
+*.zip

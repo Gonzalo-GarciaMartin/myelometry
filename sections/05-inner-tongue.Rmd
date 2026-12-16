@@ -1,0 +1,141 @@
+<!-- uses: res$groups, res$individual$tongue, res$tests$tongue, res$lmm$tongue, ref_grp, other_grp, d_ref, sm_scale, slope_unit, per_animal, fibres, group_colors, animal_cols, fig_dir, f1, f3, fmt_range, size_match_scale_label -->
+
+# 5. Inner tongue
+
+::: {.box}
+**What this step does:** summarises inner-tongue thickness and inner-tongue fraction per
+animal and compares the `r nrow(res$tests$tongue)` inner-tongue outcomes
+between `r ref_grp` and `r other_grp`.
+
+**Unit and test:** one value per animal, Welch t-test with Holm adjustment across the
+`r nrow(res$tests$tongue)` inner-tongue outcomes (adjusted within this section, independent of Table 4.5), plus a
+nested mixed model as cross-check.
+
+**Do not** read axon g-ratio and myelin g-ratio separately: read them together to
+distinguish a change in compact myelin from a change in the inner tongue.
+:::
+
+The **inner tongue** is the rim of oligodendrocyte cytoplasm between the axon membrane and
+compact myelin. We summarise it by **inner-tongue thickness**
+(<em>d</em><sub>inner</sub> &minus; <em>d</em><sub>axon</sub>)/2 (µm) and **inner-tongue fraction**
+(<em>A</em><sub>inner</sub> &minus; <em>A</em><sub>axon</sub>)/<em>A</em><sub>inner</sub>. Fibres with no visible inner
+tongue sit at 0.
+
+Per-animal inner-tongue thickness, fraction, slope against `r size_match_scale_label(sm_scale)`,
+and the count of complete fibres with no visible inner tongue (where the inner-region area does not exceed the axon area).
+
+```{r s05-t5-1}
+tongue_per_animal <- res$individual$tongue
+
+t51_disp <- tongue_per_animal |>
+    transmute(
+        Animal                  = animal_id,
+        Group                   = group,
+        `Mean thickness (µm)`   = f3(tongue_thickness),
+        `Mean fraction`         = f3(tongue_frac),
+        slope_col               = f3(slope),
+        `No inner tongue, n (%)` = ifelse(n_fibres > 0L, paste0(n_no_tongue, " (", f1(pct_no_tongue), ")"), "0")
+    )
+names(t51_disp)[5] <- paste0("Slope (", slope_unit, ")")
+
+show_table(t51_disp, caption = "Table 5.1 — Inner tongue per animal.")
+```
+
+Mean inner-tongue fraction ranges from `r fmt_range(tongue_per_animal$tongue_frac, 3L, sep = " to ")`, and `r sum(tongue_per_animal$n_no_tongue, na.rm = TRUE)` of
+`r sum(tongue_per_animal$n_fibres, na.rm = TRUE)` complete fibres
+(`r if (sum(tongue_per_animal$n_fibres, na.rm = TRUE) > 0) paste0(f1(sum(tongue_per_animal$n_no_tongue, na.rm = TRUE) / sum(tongue_per_animal$n_fibres, na.rm = TRUE) * 100), "%") else "NA"`) have
+no visible inner tongue.
+
+The `r nrow(res$tests$tongue)` inner-tongue outcomes (thickness, fraction, size-matched
+fraction at `r f3(d_ref)` µm, and fraction slope) are Holm-adjusted within this section,
+keeping the myelin-sheath results in Table 4.5 unchanged.
+
+```{r s05-tongue-tests}
+tongue_tests <- res$tests$tongue
+tt <- function(k) filter(tongue_tests, key == k)
+```
+
+Animal-level Welch t-tests for the `r nrow(tongue_tests)` inner-tongue outcomes (Holm-adjusted).
+
+```{r s05-t5-2}
+show_table(
+    result_table(tongue_tests, res$groups, holm = TRUE),
+    caption = "Table 5.2 — Inner tongue, Welch t-test on animal means."
+)
+```
+
+`r txt_significant_set(tongue_tests, label = "inner-tongue outcome")`
+
+Three-panel summary of inner-tongue thickness across animals, size-matched inner-tongue
+fraction at `r f3(d_ref)` µm, and inner-tongue fraction against axon diameter.
+
+```{r s05-fig1, fig.width = 21 / 2.54, fig.height = 8 / 2.54}
+n_pair_t <- paste(as.integer(res$groups$n_per_group[res$groups$levels]), collapse = " vs ")
+tongue_note <- paste0(
+    "Lines compared (Welch, animal values, n = ", n_pair_t, "):\n",
+    "Height at ", f3(d_ref), " \u00b5m: ", p_text(tt("size_matched_tongue_frac")$p, na = "p = NA"), "\n",
+    "Slope: ", p_text(tt("slope_tongue_frac")$p, na = "p = NA")
+)
+
+p_tongue <- inner_tongue_plot(
+    per_animal, fibres, group_colors, animal_cols,
+    d_ref        = d_ref,
+    p_label      = paste0("Welch ", p_text(tt("tongue_thickness")$p, na = "p = NA"), "\nWelch t-test, animal means"),
+    sm_p_label   = paste0("Welch ", p_text(tt("size_matched_tongue_frac")$p, na = "p = NA"), "\nWelch t-test, animal values"),
+    scatter_note = tongue_note,
+    scale        = sm_scale
+)
+save_fig(p_tongue, "inner_tongue", width_cm = 21, height_cm = 8, dir = fig_dir)
+p_tongue
+```
+
+*Figure 5.1. Inner-tongue thickness and fraction. Panel A shows inner-tongue thickness
+(group means ± SD of animal means, dots, and raw Welch p-value). Panel B shows size-matched
+inner-tongue fraction at `r f3(d_ref)` µm (group means ± SD of animal values and raw Welch
+p-value; Holm-adjusted in Table 5.2). Panel C shows inner-tongue fraction against myelinated
+axon diameter across all complete fibres, with unweighted group fits on `r size_match_scale_label(sm_scale)`,
+the vertical dashed reference line and white-bordered diamonds at `r f3(d_ref)` µm, and
+animal-level Welch p-values for height and slope.*
+
+Inner-tongue thickness differs by `r f3(tt("tongue_thickness")$diff)` µm
+(Holm `r p_text(tt("tongue_thickness")$p_holm, na = "p = NA")`), inner-tongue fraction by
+`r f3(tt("tongue_frac")$diff)` (Holm `r p_text(tt("tongue_frac")$p_holm, na = "p = NA")`), size-matched
+inner-tongue fraction by `r f3(tt("size_matched_tongue_frac")$diff)`
+(Holm `r p_text(tt("size_matched_tongue_frac")$p_holm, na = "p = NA")`), and fraction slope by
+`r f3(tt("slope_tongue_frac")$diff)` `r slope_unit`
+(Holm `r p_text(tt("slope_tongue_frac")$p_holm, na = "p = NA")`).
+
+An optional fibre-level nested mixed model cross-checks Table 5.2 (closed by default).
+
+```{r s05-t5-3, results = "asis"}
+tongue_lmm <- res$lmm$tongue
+
+t53_tbl <- show_table(
+    tongue_lmm |>
+        transmute(
+            Outcome,
+            `Estimate [95% CI]`   = fmt_diff_ci(estimate, ci_low, ci_high),
+            df                    = f1(df),
+            p                     = fmt_p(p),
+            `p, animal means`     = fmt_p(p_animal),
+            `Between animals (%)` = f1(pct_between_animals)
+        ),
+    caption = "Table 5.3 — Inner tongue, fibre-level mixed model."
+)
+
+htmltools::tags$details(
+    class = "tem-details",
+    htmltools::tags$summary("Show fibre-level inner-tongue mixed model (Table 5.3)"),
+    htmltools::tags$div(
+        class = "tem-details-body",
+        htmltools::tags$p(
+            "Cross-check of Table 5.2 using every complete fibre while accounting for clustering ",
+            "within images and animals (nested linear mixed models ",
+            htmltools::tags$code("y ~ group + (1 | animal_id / image_id)"),
+            ", Satterthwaite degrees of freedom)."
+        ),
+        htmltools::HTML(as.character(t53_tbl)),
+        htmltools::tags$p(txt_tongue_lmm_agreement(tongue_lmm, tongue_tests, table_ref = "Table 5.2"))
+    )
+)
+```

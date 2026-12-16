@@ -1,0 +1,175 @@
+<!-- uses: config, res$checks, res$qc, res$individual$summary, per_image, animal_cols, fig_dir, f1, f3, fmt_range -->
+
+# 2. Quality control
+
+::: {.box}
+**What this step does:** classifies every profile into one of five categories (null, untraced,
+edge, impossible, complete), runs dataset-level consistency checks, and checks
+image-to-image consistency visually in Figure 2.1.
+
+**Unit and test:** No group test in this step; profile classification and image-level
+consistency checks only.
+
+**Do not** drop fibres by their g-ratio: the untraced-axon rule uses only the axon outline
+area.
+:::
+
+## 2.1 Which profiles are measured
+
+Every profile is placed in exactly one category, evaluated in this strict order:
+
+1. **Null profile** — a zero, negative, or non-finite area or diameter, a non-finite
+   g-ratio, or a missing edge flag (without it we cannot tell whether the outline is cut).
+   It is not a measurable fibre and is excluded.
+2. **Untraced axon** — the axon outline is smaller than the configured area floor
+   (`r config$qc$untraced_axon_floor_um2` µm²). These are tracing specks where the axon was
+   never actually outlined, so the g-ratio would be artificially near 0. Evaluated before
+   `edge` so untraced specks touching the border are not counted toward fibre density. Not
+   measured, and not counted for fibre density.
+3. **Edge fibre** — touches the image border (`edge == 1`), so its outline is cut and its
+   measurements are truncated. Not measured, but counted when estimating fibre density.
+4. **Impossible value** — an axon or myelin g-ratio of 0 or less, or of 1 or more, which
+   no real fibre can have. Not measured, and not counted for fibre density.
+5. **Complete fibre** — everything else. **Every measurement in this report is made on
+   complete fibres.**
+
+A low g-ratio on its own is **never** a reason to exclude a fibre: the rule for untraced
+axons is based strictly on the size of the axon outline, never on the g-ratio, so that the
+outcome being compared cannot decide which fibres are kept. Removed profiles are saved as
+audit-trail tables (`null_profiles`, `untraced_axons`, `impossible_values`).
+
+```{r s02-classify}
+qc_per_animal <- res$qc$per_animal
+
+show_table(
+    qc_per_animal |>
+        transmute(
+            Animal            = animal_id,
+            Group             = group,
+            Profiles          = profiles,
+            `Edge (%)`        = f1(edge_pct),
+            `Complete fibres` = complete
+        ),
+    caption = "Table 2.1 — Profiles per animal."
+)
+
+show_table(
+    qc_per_animal |>
+        transmute(
+            Animal              = animal_id,
+            `Null profiles`     = null,
+            `Untraced axons`    = untraced,
+            `Impossible values` = impossible
+        ),
+    caption = "Table 2.2 — Profiles removed before measurement (saved as audit trails)."
+)
+```
+
+Across all animals, `r sum(qc_per_animal$complete)` complete fibres are measured.
+Edge fibres account for `r fmt_range(qc_per_animal$edge_pct, 1L)`%
+of real segmented fibres per animal (`complete + edge`).
+
+## 2.2 Consistency checks
+
+These checks do not remove any data; they verify group membership and geometric
+consistency across the dataset. Any **FAIL** row is highlighted in bold dark red and any
+**WARN** row in bold amber.
+
+```{r s02-qc-checks, warning = TRUE}
+qc_checks <- res$checks$extra
+inner_lt  <- res$checks$inner_lt
+
+if (any(res$checks$all$status == "FAIL")) {
+    warning("QC: ", sum(res$checks$all$status == "FAIL"), " check(s) failed; see sections 1 and 2.2.")
+}
+
+qc_html <- show_table(
+    qc_checks |> rename(Check = check, Result = status, Detail = detail),
+    caption = "Table 2.3 — Dataset-level consistency checks."
+)
+fail_rows <- which(qc_checks$status == "FAIL")
+if (length(fail_rows) > 0) {
+    qc_html <- kableExtra::row_spec(qc_html, fail_rows, bold = TRUE, color = "#8B0000")
+}
+warn_rows <- which(qc_checks$status == "WARN")
+if (length(warn_rows) > 0) {
+    qc_html <- kableExtra::row_spec(qc_html, warn_rows, bold = TRUE, color = "#9A6700")
+}
+qc_html
+```
+
+`r txt_qc_status(qc_checks, inner_lt)`
+
+## 2.3 Image-to-image consistency
+
+Image-level mean axon g-ratios and fibre densities across each animal's fields of view check
+consistency within animals before pooling to animal means.
+
+```{r s02-f2-1, fig.width = 12 / 2.54, fig.height = 11 / 2.54}
+animal_means_indiv <- res$individual$summary
+
+p_g <- ggplot(per_image, aes(animal_id, mean_axon_g)) +
+    stat_summary(
+        fun = median, fun.min = median, fun.max = median,
+        geom = "crossbar", width = 0.48, linewidth = 0.42, colour = "#0F172A",
+        na.rm = TRUE
+    ) +
+    geom_point(
+        aes(colour = animal_id),
+        shape = 16, size = 1.9,
+        position = position_jitter(width = 0.14, height = 0, seed = 7),
+        na.rm = TRUE
+    ) +
+    facet_grid(~ group, scales = "free_x", space = "free_x") +
+    scale_colour_manual(values = animal_cols, guide = "none") +
+    labs(x = NULL, y = "Image mean axon g-ratio") +
+    theme_tem(grid = "y")
+
+p_d <- ggplot(per_image, aes(animal_id, density)) +
+    stat_summary(
+        fun = median, fun.min = median, fun.max = median,
+        geom = "crossbar", width = 0.48, linewidth = 0.42, colour = "#0F172A",
+        na.rm = TRUE
+    ) +
+    geom_point(
+        aes(colour = animal_id),
+        shape = 16, size = 1.9,
+        position = position_jitter(width = 0.14, height = 0, seed = 7),
+        na.rm = TRUE
+    ) +
+    facet_grid(~ group, scales = "free_x", space = "free_x") +
+    scale_colour_manual(values = animal_cols, guide = "none") +
+    labs(x = "Animal", y = "Image fibre density (fibres/\u00b5m\u00b2)") +
+    theme_tem(grid = "y")
+
+p_f21 <- p_g / p_d + plot_annotation(tag_levels = "A")
+save_fig(p_f21, "image_means", width_cm = 12, height_cm = 11, dir = fig_dir)
+p_f21
+```
+
+*Figure 2.1. Image-to-image consistency of (A) mean axon g-ratio and (B) fibre density
+across each animal's fields of view. Each point is one image, and horizontal bars mark each
+animal's median.*
+
+`r txt_image_span(per_image, animal_means_indiv)`
+
+```{r s02-per-image-details, results = "asis"}
+per_img_tbl <- show_table(
+    per_image |>
+        transmute(
+            Animal                                 = animal_id,
+            Image                                  = image_id,
+            `Complete fibres`                      = n_complete,
+            `Mean axon g-ratio`           = ifelse(is.finite(mean_axon_g), f3(mean_axon_g), ""),
+            `Fibre density (fibres/µm²)`  = ifelse(is.finite(density), f3(density), "")
+        )
+)
+htmltools::tags$details(
+    class = "tem-details",
+    htmltools::tags$summary(paste0("Inspect per-image values (", nrow(per_image), " images)")),
+    htmltools::tags$div(
+        class = "tem-details-body",
+        htmltools::HTML(as.character(per_img_tbl))
+    )
+)
+```

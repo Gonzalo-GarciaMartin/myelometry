@@ -1,0 +1,77 @@
+<!-- uses: config, res$checks$input, res$groups, res$flags, tables, animals, ref_grp, other_grp -->
+
+# 1. Aim and data
+
+::: {.box}
+**What this step does:** reads the minimal fibre tables from ``r config$data_dir``, verifies
+table structure and animal/image matching, and orders the animals by group (reference group first).
+
+**Unit and test:** No group test in this step; data integrity and unit checks only.
+
+**Do not** drop empty or broken profiles before quality control, and never guess pixel sizes
+when converting raw segmentation exports to µm².
+:::
+
+**Aim.** To compare the myelination of axons between **`r ref_grp`** and **`r other_grp`**
+animals using transmission electron micrographs. `r txt_dataset_intro(config, res$flags$is_sample)`
+
+**The g-ratio.** Each myelinated axon (a *fibre*) is measured as up to three nested
+outlines: the axon (plasma membrane), the inner region (axon plus the inner tongue of the
+sheath, when `inner_area_um2` is present), and the outer edge of compact myelin. Diameters
+are circle-equivalent (<em>d</em> = 2&radic;(<em>A</em>/&pi;)). A lower g-ratio indicates
+a thicker sheath relative to the inner diameter; three-compartment segmentations are
+interpreted via two complementary g-ratios:
+
+- **Axon g-ratio** (`axon ÷ fibre diameter`) — relates the true axon calibre to the entire
+  fibre (compact myelin plus inner tongue) and serves as the **primary outcome** in
+  three-compartment segmentations. Because inner-tongue swelling widens the fibre without
+  altering the axon (lowering axon g-ratio even when compact myelin is unchanged), it should
+  be read alongside myelin g-ratio.
+- **Myelin g-ratio** (`inner-region ÷ fibre diameter`) — equivalent to the **classical
+  two-compartment g-ratio** (which traces the inner border of compact myelin and groups the
+  inner tongue with the axon). By excluding the inner tongue, it isolates **compact myelin**
+  thickness (computed when `inner_area_um2` is present).
+
+**Input tables.** To stay independent of any single segmentation tool, this analysis starts
+from calibrated CSV tables (`fibres.csv`, `animals.csv`, `images.csv`, and optionally
+`unmyelinated.csv`; format documented in `docs/fibre-table.md`). When unmyelinated axons
+are provided and traced on a subset of fields of view, an optional `unmyelinated_traced`
+(`0`/`1`) column in `images.csv` restricts the myelination analyses to those fields for
+both myelinated and unmyelinated axons. Table 1.1 verifies all input tables before any
+metric is calculated;
+any `FAIL` row is highlighted in bold dark red.
+
+```{r s01-import}
+input_checks <- res$checks$input
+
+input_html <- show_table(
+    input_checks |>
+        rename(Check = check, Result = status, Detail = detail),
+    caption = "Table 1.1 — Input table validation checks."
+)
+fail_rows_in <- which(input_checks$status == "FAIL")
+if (length(fail_rows_in) > 0) {
+    input_html <- kableExtra::row_spec(input_html, fail_rows_in, bold = TRUE, color = "#8B0000")
+}
+input_html
+```
+
+Next, we order the animals with the reference group (`r ref_grp`) first, followed by
+`r other_grp`, and assign each animal a consistent shade of its group colour. The table
+summarises the raw counts per animal before quality control.
+
+```{r s01-animal-order}
+data_table <- animals |>
+    left_join(count(tables$images, animal_id, name = "Images"), by = "animal_id") |>
+    left_join(count(tables$fibres, animal_id, name = "Profiles in table"), by = "animal_id") |>
+    mutate(
+        Images = coalesce(Images, 0L),
+        `Profiles in table` = coalesce(`Profiles in table`, 0L)
+    ) |>
+    transmute(Animal = animal_id, Group = group, Images, `Profiles in table`)
+
+show_table(data_table, caption = "Table 1.2 — Animals, groups, and raw profile counts.")
+```
+
+`r txt_dataset_counts(tables$images, animals, tables$fibres, res$groups)` A *profile* is
+anything the segmentation outlined; step 2 determines which profiles are complete fibres.

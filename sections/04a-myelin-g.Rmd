@@ -1,0 +1,88 @@
+<!-- uses: res, res$groups, res$size$slopes$all, gt_sheath, tested, fibres, per_animal, d_ref, sm_scale, group_colors, animal_cols, fig_dir, f3, size_match_scale_label (only with an inner region) -->
+
+## 4.3 Compact myelin: myelin g-ratio
+
+Three-panel summary for the myelin g-ratio (inner-region ÷ fibre diameter), which isolates
+compact myelin from the inner tongue.
+
+```{r s04a-f4-2, fig.width = 21 / 2.54, fig.height = 8 / 2.54}
+myelin_test    <- filter(gt_sheath, key == "myelin_g")
+sm_myelin_test <- filter(gt_sheath, key == "size_matched_myelin_g")
+slope_myelin   <- filter(res$size$slopes$all, key == "myelin_g")
+n_pair_my      <- paste(as.integer(res$groups$n_per_group[res$groups$levels]), collapse = " vs ")
+myelin_note <- paste0(
+    "Lines compared (Welch, animal values, n = ", n_pair_my, "):\n",
+    "Height at ", f3(d_ref), " \u00b5m: ", p_text(sm_myelin_test$p, na = "p = NA"), "\n",
+    "Slope: ", p_text(slope_myelin$p, na = "p = NA")
+)
+
+p_myelin_comp <- compartment_figure(
+    y = "myelin_g",
+    sm_y = "size_matched_myelin_g",
+    p_label = paste0("Welch ", p_text(myelin_test$p, na = "p = NA"), "\nWelch t-test, animal means"),
+    sm_p_label = paste0("Welch ", p_text(sm_myelin_test$p, na = "p = NA"), "\nWelch t-test, animal values"),
+    ylab = "myelin g-ratio",
+    sm_ylab = paste0("size-matched myelin g at ", f3(d_ref), " \u00b5m"),
+    animal_df = tested,
+    fibre_df = fibres,
+    group_colors = group_colors,
+    animal_cols = animal_cols,
+    d_ref = d_ref,
+    scatter_y = "myelin_g",
+    scatter_ylab = "myelin g-ratio",
+    scatter_note = myelin_note,
+    scale = sm_scale
+)
+save_fig(p_myelin_comp, "myelin_g_compartment", width_cm = 21, height_cm = 8, dir = fig_dir)
+p_myelin_comp
+```
+
+*Figure 4.2. Compact myelin: myelin g-ratio. Panel A shows unadjusted animal means ± SD
+(dots are individual animals) with the raw Welch p-value (Holm-adjusted in Table 4.5).
+Panel B shows size-matched myelin g-ratio predictions at `r f3(d_ref)` µm (group means ± SD,
+animal values, and raw Welch p-value; y-axes broken when bars do not start near zero:
+compare bar tops, not lengths). Panel C shows all complete fibres, unweighted group fits on
+`r size_match_scale_label(sm_scale)` (means of the animals' fits), the vertical dashed
+reference line at `r f3(d_ref)` µm with white-bordered diamonds at each group's fitted
+value, and animal-level Welch p-values for height at `r f3(d_ref)` µm and slope.*
+
+Myelin g-ratio differs by `r f3(myelin_test$diff)` (95% CI `r f3(myelin_test$ci_low)` to
+`r f3(myelin_test$ci_high)`, Holm `r p_text(myelin_test$p_holm, na = "p = NA")`); at `r f3(d_ref)` µm,
+size-matched myelin g-ratio differs by `r f3(sm_myelin_test$diff)` (95% CI
+`r f3(sm_myelin_test$ci_low)` to `r f3(sm_myelin_test$ci_high)`, Holm
+`r p_text(sm_myelin_test$p_holm, na = "p = NA")`).
+
+Animal-level comparison of absolute compact myelin thickness.
+
+```{r s04a-f4-3}
+p_myelin_thick <- superplot(
+    per_animal, "myelin_thickness", "Compact myelin\nthickness (\u00b5m)",
+    group_colors = group_colors, animal_cols = animal_cols,
+    bg = fibres, bg_y = "myelin_thickness"
+)
+save_fig(p_myelin_thick, "myelin_thickness", dir = fig_dir)
+p_myelin_thick
+```
+
+*Figure 4.3. Compact myelin thickness (µm). SuperPlot showing individual complete fibres as
+the faint background layer, animal means as coloured circles, and the group mean ± SD as
+the black diamond and error bar.*
+
+```{r s04a-thick-summary}
+thick_test <- filter(gt_sheath, key == "myelin_thickness")
+```
+
+Compact myelin thickness differs by `r f3(thick_test$diff)` µm
+(Holm `r p_text(thick_test$p_holm, na = "p = NA")`).
+
+Summary of all `r nrow(gt_sheath)` myelin-sheath outcomes (axon g-ratio primary, unadjusted;
+the `r sum(gt_sheath$role == "sheath")` remaining sheath outcomes Holm-adjusted for multiple comparisons).
+
+```{r s04a-t4-5}
+show_table(
+    result_table(gt_sheath, res$groups, holm = TRUE),
+    caption = "Table 4.5 — All myelin-sheath outcomes, Welch t-test on animal values (Holm across non-primary outcomes)."
+)
+```
+
+`r txt_significant_set(gt_sheath, role_filter = "sheath", label = "sheath outcome")`

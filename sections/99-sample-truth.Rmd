@@ -1,0 +1,10 @@
+<!-- uses: res, ref_grp, other_grp (only with data/sample) -->
+
+# Recovery of sample ground truth
+
+In `data/sample/README.md`, `r other_grp` is simulated relative to `r ref_grp` with three
+programmed differences: thinner compact myelin (higher myelin g-ratio), a thicker inner
+tongue, and small axons preferentially left unmyelinated (higher <em>d</em><sub>50</sub> despite identical
+overall (myelinated + unmyelinated) axon calibre).
+
+`r txt_sample_truth(res)`

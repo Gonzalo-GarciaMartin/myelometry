@@ -1,0 +1,53 @@
+# Analysis configuration for the companion code library.
+# Parameters that vary between datasets live here; the procedure in R/ is fixed.
+
+# Relative data_dir and output_dir resolve relative to this file's directory when placed outside the repository.
+data_dir: "data/sample"
+output_dir: "output"
+
+groups:
+  # The reference level is always listed first in levels and colors.
+  reference: "Control"
+  levels:
+    - "Control"
+    - "Hypomyelination"
+  colors:
+    Control: "#006475"
+    Hypomyelination: "#898928"
+
+qc:
+  # Smallest axon outline accepted as a traced axon (um^2).
+  # In data/sample/, 0.0071 um^2 separates untraced speck "902" (0.004) from real fibres.
+  untraced_axon_floor_um2: 0.0071
+  edge_weight_density: 0.5
+
+size_match:
+  # Supported rules: "pooled_median" (default), "mean_of_animal_medians", or "pooled_mean".
+  d_ref_rule: "pooled_median"
+  # Scale for within-animal regression and size-matching:
+  # "linear" (default, y ~ d) or "log" (y ~ ln(d), recommended when axon calibres differ markedly).
+  scale: "linear"
+
+size_classes:
+  # Number of axon-size classes for g-ratio stratified analyses (upper class open;
+  # fibres below the first border are excluded from classes but kept in overall analyses).
+  # Up to 4 classes display in wide format; > 4 classes switch to long format.
+  n_classes: 4
+  # Leave null to derive n_classes upper-open borders automatically from the
+  # pooled axon diameter distribution (blind to group labels, snapped to bin_um);
+  # this matches size_distribution's automatic borders when
+  # size_distribution$axon_breaks_um is null and size_distribution$n_classes
+  # equals size_classes$n_classes + 1. Set an explicit increasing list ending
+  # in .inf (e.g. [0.3, 0.5, 0.7, 0.9, .inf]) to fix borders manually.
+  breaks_um: null
+  min_fibres_per_cell: 10
+
+size_distribution:
+  # Bin width (um) used to scale the axon size distribution and snap auto class borders.
+  bin_um: 0.1
+  # Number of open-ended test classes for myelinated axon diameter when borders
+  # are derived from the pooled distribution (blind to group labels, snapped to bin_um).
+  n_classes: 5
+  # Optional manual borders (um) for the axon test classes. Leave null to
+  # derive them automatically from the sample's pooled distribution.
+  axon_breaks_um: null
